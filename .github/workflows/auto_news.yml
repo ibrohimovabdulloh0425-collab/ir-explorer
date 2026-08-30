@@ -1,0 +1,36 @@
+name: Auto News Updater
+
+on:
+  schedule:
+    # Har kuni Toshkent vaqti bilan soat 08:00 da avtomatik ishlaydi
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+jobs:
+  update-news:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Kodni yuklab olish
+        uses: actions/checkout@v3
+
+      - name: Python-ni sozlash
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.10'
+
+      - name: Kutubxonalarni o'rnatish
+        run: |
+          pip install -r requirements.txt
+
+      - name: Yangiliklarni skraping qilish va bazani yangilash
+        run: |
+          python app.py
+          python populate_db.py
+
+      - name: O'zgarishlarni GitHub'ga saqlash
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add news_analysis.json countries.db
+          git commit -m "Auto-update: So'nggi yangiliklar va baza" || exit 0
+          git push 

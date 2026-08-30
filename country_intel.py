@@ -42,4 +42,4 @@ def enrich(c: dict) -> dict:
         "rel_eu": c.get("rel_eu") or ("YEI a'zosi" if cca2 in EU_MEMBERS else "Hamkorlik mavjud"),
         "stability_score": c.get("stability_score") or 7,
         "stability_note": c.get("stability_note") or f"A'zolik va xalqaro maqom: {org_str}",
-    }
+    } 
