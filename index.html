@@ -1,489 +1,659 @@
-"""
-Davlatlar haqidagi siyosiy, iqtisodiy va xalqaro tashkilotlar ma'lumotlarini boyituvchi modul.
-
-MUHIM QOIDA: soxta "default" qiymat yo'q.
-Ma'lumoti tasdiqlanmagan davlat uchun maydon None bo'ladi va frontend "—" ko'rsatadi
-(ilgari hamma joyda "Davlat rahbari", "7/10" va pop*4500 formulasi chiqib qolgan edi).
-
-Yangi davlat qo'shish: CURATED lug'atiga cca2 kodi bilan yozuv qo'shing,
-so'ng `python populate_db.py` ni ishga tushiring.
-
-Ma'lumot holati: DATA_AS_OF sanasi. Rahbarlar tez o'zgaradi — vaqti-vaqti bilan tekshiring.
-"""
-
-DATA_AS_OF = "2026-11-30"  # oxirgi marta tekshirilgan sana
-
-# ---------------------------------------------------------------------------
-# Xalqaro tashkilotlar a'zoligi
-# ---------------------------------------------------------------------------
-SCO_MEMBERS = {"UZ", "CN", "RU", "IN", "PK", "KZ", "KG", "TJ", "IR", "BY"}
-NATO_MEMBERS = {
-    "US", "CA", "GB", "FR", "DE", "IT", "ES", "PT", "NL", "BE", "LU", "DK", "NO", "IS",
-    "TR", "GR", "PL", "CZ", "HU", "RO", "BG", "SK", "SI", "HR", "AL", "ME", "MK",
-    "EE", "LV", "LT", "FI", "SE",
-}
-BRICS_MEMBERS = {"BR", "RU", "IN", "CN", "ZA", "EG", "ET", "IR", "AE", "ID"}
-OTS_MEMBERS = {"UZ", "TR", "AZ", "KZ", "KG"}  # Turk Davlatlari Tashkiloti (to'liq a'zolar)
-G7_MEMBERS = {"US", "GB", "FR", "DE", "IT", "CA", "JP"}
-EU_MEMBERS = {
-    "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE",
-    "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE",
-}
-CSTO_MEMBERS = {"RU", "BY", "KZ", "KG", "TJ", "AM"}  # KXShT (Armaniston ishtirokini muzlatgan)
-
-# ---------------------------------------------------------------------------
-# O'zbekiston pasporti egalari uchun viza (umumiy qoida; aniq davlatlar CURATED'da)
-# Manba bilan solishtiring: https://mfa.uz (viza tartiblari tez-tez o'zgaradi)
-# ---------------------------------------------------------------------------
-VISA_REQUIRED_GENERAL = EU_MEMBERS | {"US", "GB", "CA", "AU", "NZ", "JP", "KR", "CH", "NO", "IS"}
-
-# ---------------------------------------------------------------------------
-# Tekshirilgan (curated) ma'lumotlar
-#   gdp_usd          — nominal YIM, mlrd USD (taxminan, IMF 2025 baholari asosida)
-#   gdp_per_capita   — USD / kishi (taxminan)
-#   stability_score  — 1..10, MUALLIF EKSPERT BAHOSI (rasmiy indeks emas)
-# ---------------------------------------------------------------------------
-CURATED = {
-    # ----- O'zbekiston va qo'shnilar -----
-    "UZ": dict(
-        leader="Shavkat Mirziyoyev (Prezident)",
-        government="Prezidentlik respublikasi",
-        gdp_usd=115, gdp_per_capita=3100, visa_type="Mahalliy", stability_score=8,
-        stability_note="Siyosiy jihatdan barqaror, iqtisodiyot yiliga ~6–7% o'sishda; islohotlar va tashqi savdo diversifikatsiyasi davom etmoqda.",
-        rel_us="Strategik sheriklik muloqoti; C5+1 formati.",
-        rel_eu="GSP+ savdo imtiyozlari va kengaytirilgan hamkorlik doirasi.",
-    ),
-    "KZ": dict(
-        leader="Qosim-Jomart To'qayev (Prezident)",
-        government="Prezidentlik respublikasi",
-        gdp_usd=300, gdp_per_capita=14700, visa_type="Vizasiz", stability_score=7,
-        stability_note="Markaziy Osiyoning eng yirik iqtisodiyoti; neft-gaz eksportiga bog'liq, ko'p vektorli tashqi siyosat.",
-        rel_us="C5+1 formati, kritik minerallar bo'yicha hamkorlik.",
-        rel_eu="Eng yirik savdo sherigi (YEI), kengaytirilgan hamkorlik bitimi.",
-    ),
-    "KG": dict(
-        leader="Sadir Japarov (Prezident)",
-        government="Prezidentlik respublikasi",
-        gdp_usd=18, gdp_per_capita=2500, visa_type="Vizasiz", stability_score=5,
-        stability_note="Kichik, pul o'tkazmalariga bog'liq iqtisodiyot; siyosiy hokimiyat prezident qo'lida markazlashgan.",
-        rel_us="C5+1 formati; cheklangan iqtisodiy aloqalar.",
-        rel_eu="GSP+ imtiyozlari, kengaytirilgan hamkorlik bitimi.",
-    ),
-    "TJ": dict(
-        leader="Emomali Rahmon (Prezident)",
-        government="Prezidentlik respublikasi",
-        gdp_usd=16, gdp_per_capita=1600, visa_type="Vizasiz", stability_score=6,
-        stability_note="Uzoq muddatli markazlashgan boshqaruv; iqtisodiyot mehnat migrantlari pul o'tkazmalariga tayanadi; Afg'oniston chegarasi xavfsizlik omili.",
-        rel_us="C5+1 formati; chegara xavfsizligi bo'yicha hamkorlik.",
-        rel_eu="Hamkorlik va rivojlanish dasturlari.",
-    ),
-    "TM": dict(
-        leader="Serdar Berdimuhamedov (Prezident)",
-        government="Prezidentlik respublikasi (avtoritar)",
-        gdp_usd=60, gdp_per_capita=8900, visa_type="Viza kerak", stability_score=6,
-        stability_note="Yopiq siyosiy tizim; iqtisodiyot tabiiy gaz eksportiga (asosan Xitoyga) juda bog'liq. YIM bahosi noaniq.",
-        rel_us="C5+1 formati; cheklangan aloqalar.",
-        rel_eu="Cheklangan hamkorlik; energetika bo'yicha muloqot.",
-    ),
-    "AF": dict(
-        leader="Hibatulloh Oxundzoda (Oliy rahbar, Tolibon)",
-        government="Teokratik emirlik (Tolibon hukumati; ko'pchilik davlatlar rasman tan olmagan)",
-        gdp_usd=17, gdp_per_capita=400, visa_type="Viza kerak", stability_score=2,
-        stability_note="Gumanitar inqiroz, sanksiyalar va xalqaro izolyatsiya; terrorizm va chegara xavfsizligi xavflari saqlanmoqda.",
-        rel_us="Rasmiy diplomatik aloqalar yo'q.",
-        rel_eu="Rasmiy tan olish yo'q; gumanitar yordam kanallari.",
-    ),
-    "AZ": dict(
-        leader="Ilham Aliyev (Prezident)",
-        government="Prezidentlik respublikasi",
-        gdp_usd=75, gdp_per_capita=7300, visa_type="Vizasiz", stability_score=6,
-        stability_note="Neft-gaz daromadlari barqarorlik beradi; Armaniston bilan tinchlik jarayoni davom etmoqda. Vizasiz rejim 2027-yil fevraligacha vaqtinchalik qoidalar bilan (har kirishda 30 kun, 3 martagacha).",
-        rel_us="Energetika va xavfsizlik hamkorligi.",
-        rel_eu="Gaz yetkazib beruvchi, strategik energetika sherigi.",
-    ),
-    "AM": dict(
-        leader="Nikol Pashinyan (Bosh vazir)",
-        government="Parlament respublikasi",
-        gdp_usd=27, gdp_per_capita=9000, visa_type="Vizasiz", stability_score=6,
-        stability_note="2026-yil iyun saylovlaridan so'ng Pashinyanning partiyasi hokimiyatni saqlab qoldi; Ozarbayjon bilan tinchlik jarayoni va G'arbga yaqinlashish.",
-        rel_us="Strategik hamkorlik xartiyasi, yaqinlashuv.",
-        rel_eu="Yaqinlashuv, viza liberalizatsiyasi bo'yicha muloqot.",
-    ),
-    "BY": dict(
-        leader="Aleksandr Lukashenko (Prezident)",
-        government="Prezidentlik respublikasi (avtoritar)",
-        gdp_usd=75, gdp_per_capita=8000, visa_type="Vizasiz", stability_score=5,
-        stability_note="Rossiya bilan chuqur integratsiya (Ittifoq davlati); G'arb sanksiyalari ostida.",
-        rel_us="Sanksiyalar; aloqalar cheklangan.",
-        rel_eu="Keng sanksiyalar rejimi.",
-    ),
-    "IR": dict(
-        leader="Masud Pezeshkiyon (Prezident); Oliy rahbar — Mojtaba Xomanaiy",
-        government="Islom respublikasi (teokratik)",
-        gdp_usd=430, gdp_per_capita=4800, visa_type="Vizasiz", stability_score=3,
-        stability_note="2026-yil fevralida AQSh–Isroil zarbalarida Ali Xomanaiy halok bo'lgan, o'rniga Mojtaba Xomanaiy saylangan; urushdan keyingi vaqtinchalik sulh, sanksiyalar. YIM — urush oldingi baho.",
-        rel_us="Ochiq harbiy to'qnashuv (2026) va nozik sulh muzokaralari.",
-        rel_eu="Sanksiyalar va keskin munosabatlar.",
-    ),
-    # ----- Yirik kuchlar -----
-    "US": dict(
-        leader="Donald Tramp (Prezident)",
-        government="Federal prezidentlik respublikasi",
-        gdp_usd=30500, gdp_per_capita=89000, visa_type="Viza kerak", stability_score=7,
-        stability_note="Dunyodagi eng yirik iqtisodiyot va harbiy kuch; ichki siyosiy qutblanish yuqori, siyosat o'zgaruvchan (tariflar, immigratsiya).",
-        rel_us="—",
-        rel_eu="NATO orqali ittifoq; savdo tariflari bo'yicha kelishmovchiliklar.",
-    ),
-    "CN": dict(
-        leader="Si Szinpin (Prezident, KKP Bosh kotibi)",
-        government="Yagona partiyaviy sotsialistik respublika",
-        gdp_usd=19400, gdp_per_capita=13800, visa_type="Vizasiz", stability_score=8,
-        stability_note="Yuqori markazlashgan boshqaruv; ikkinchi eng yirik iqtisodiyot, ichki talab va ko'chmas mulk sektori bosim ostida. O'zbekiston fuqarolari uchun qisqa muddatli vizasiz rejim (30 kun).",
-        rel_us="Strategik raqobat: tariflar, texnologiya cheklovlari, Tayvan masalasi.",
-        rel_eu="Yirik savdo sherigi; savdo nomutanosibligi va 'de-risking' siyosati.",
-    ),
-    "RU": dict(
-        leader="Vladimir Putin (Prezident)",
-        government="Federativ yarim prezidentlik respublikasi",
-        gdp_usd=2540, gdp_per_capita=17500, visa_type="Vizasiz", stability_score=4,
-        stability_note="Ukrainadagi urush, G'arb sanksiyalari va harbiy xarajatlar iqtisodiyotga bosim o'tkazmoqda. Vizasiz kirishda migratsiya qoidalari qat'iylashgan.",
-        rel_us="Yuqori taranglik, sanksiyalar; vaqti-vaqti bilan muzokaralar.",
-        rel_eu="Keng sanksiyalar; munosabatlar keskin yomonlashgan.",
-    ),
-    "TR": dict(
-        leader="Rajab Toyyib Erdo'g'on (Prezident)",
-        government="Prezidentlik respublikasi",
-        gdp_usd=1440, gdp_per_capita=16700, visa_type="Vizasiz", stability_score=5,
-        stability_note="Yuqori inflyatsiya va valyuta bosimi; NATO va Turk Davlatlari Tashkiloti a'zosi, ko'p vektorli tashqi siyosat.",
-        rel_us="NATO ittifoqchisi; S-400 va boshqa masalalarda kelishmovchiliklar.",
-        rel_eu="Bojxona ittifoqi; a'zolik muzokaralari amalda to'xtagan.",
-    ),
-    "IN": dict(
-        leader="Narendra Modi (Bosh vazir)",
-        government="Federal parlament respublikasi",
-        gdp_usd=4130, gdp_per_capita=2900, visa_type="e-Visa", stability_score=7,
-        stability_note="Dunyoning eng tez o'sayotgan yirik iqtisodiyotlaridan biri; ko'p partiyaviy demokratiya, mintaqaviy xavfsizlik muammolari (Pokiston, Xitoy chegarasi).",
-        rel_us="Strategik sheriklik; savdo tariflari bo'yicha muzokaralar.",
-        rel_eu="Erkin savdo muzokaralari va strategik sheriklik.",
-    ),
-    "JP": dict(
-        leader="Sanae Takaichi (Bosh vazir)",
-        government="Parlament konstitutsiyaviy monarxiyasi",
-        gdp_usd=4280, gdp_per_capita=34700, visa_type="Viza kerak", stability_score=8,
-        stability_note="Rivojlangan, barqaror iqtisodiyot; aholi qarishi va mudofaa xarajatlarining oshishi asosiy masalalar.",
-        rel_us="Xavfsizlik bo'yicha shartnoma ittifoqchisi.",
-        rel_eu="Iqtisodiy sheriklik bitimi (EPA) va xavfsizlik muloqoti.",
-    ),
-    "KR": dict(
-        leader="Li Chje Myon (Prezident)",
-        government="Prezidentlik respublikasi",
-        gdp_usd=1950, gdp_per_capita=37500, visa_type="Viza kerak", stability_score=7,
-        stability_note="Yuqori texnologiyali eksportga asoslangan iqtisodiyot; Shimoliy Koreya bilan taranglik saqlanadi.",
-        rel_us="O'zaro mudofaa shartnomasi ittifoqchisi.",
-        rel_eu="Erkin savdo bitimi.",
-    ),
-    # ----- Yevropa -----
-    "DE": dict(
-        leader="Fridrix Merts (Kantsler)",
-        government="Federal parlament respublikasi",
-        gdp_usd=4740, gdp_per_capita=56000, visa_type="Viza kerak", stability_score=8,
-        stability_note="YEI ning eng yirik iqtisodiyoti; sanoat va energetika xarajatlari bosimi, mudofaa xarajatlari oshirilmoqda.",
-        rel_us="NATO ittifoqchisi.",
-        rel_eu="YEI ning asosiy a'zosi.",
-    ),
-    "FR": dict(
-        leader="Emmanuel Makron (Prezident); Bosh vazir — Sebastyen Lekornyu (2026-yil iyul holatiga)",
-        government="Yarim prezidentlik respublikasi",
-        gdp_usd=3200, gdp_per_capita=46500, visa_type="Viza kerak", stability_score=6,
-        stability_note="Parlamentdagi bo'linish va byudjet tanqisligi sababli hukumatlar tez-tez almashmoqda.",
-        rel_us="NATO ittifoqchisi.",
-        rel_eu="YEI ning asosiy a'zosi.",
-    ),
-    "GB": dict(
-        leader="Endi Bernem (Bosh vazir, 2026-yil avgust holatiga); Davlat boshlig'i — Qirol Charlz III",
-        government="Parlament konstitutsiyaviy monarxiyasi",
-        gdp_usd=3960, gdp_per_capita=57000, visa_type="Viza kerak", stability_score=6,
-        stability_note="2026-yil iyunida Kir Starmer iste'foga chiqqandan so'ng hokimiyat almashdi; iqtisodiy o'sish sust, YEI bilan munosabatlar yaxshilanmoqda.",
-        rel_us="NATO ittifoqchisi, 'maxsus munosabatlar'.",
-        rel_eu="Brexitdan keyingi hamkorlik; 2026-yil 20-noyabrda ikkinchi UK–YEI sammiti.",
-    ),
-    "IT": dict(
-        leader="Jorjia Meloni (Bosh vazir)",
-        government="Parlament respublikasi",
-        gdp_usd=2420, gdp_per_capita=41000, visa_type="Viza kerak", stability_score=7,
-        stability_note="Yevro hududining uchinchi iqtisodiyoti; nisbatan barqaror koalitsiya, yuqori davlat qarzi.",
-        rel_us="NATO ittifoqchisi.",
-        rel_eu="YEI ning asoschi a'zosi.",
-    ),
-    "HU": dict(
-        leader="Peter Madyar (Bosh vazir)",
-        government="Parlament respublikasi",
-        gdp_usd=230, gdp_per_capita=23500, visa_type="Viza kerak", stability_score=6,
-        stability_note="2026-yil aprel saylovlarida Tisza partiyasi g'alaba qozonib, Orbanning 16 yillik hukmronligi tugadi; YEI bilan munosabatlar qayta ko'rilmoqda.",
-        rel_us="NATO ittifoqchisi.",
-        rel_eu="YEI a'zosi; mablag'larni qayta ochish bo'yicha muzokaralar.",
-    ),
-    # ----- Boshqa -----
-    "CA": dict(
-        leader="Mark Karni (Bosh vazir)",
-        government="Federal parlament konstitutsiyaviy monarxiyasi",
-        gdp_usd=2230, gdp_per_capita=53000, visa_type="Viza kerak", stability_score=8,
-        stability_note="Barqaror institutlar; AQShga savdo bog'liqligi va tariflar asosiy xavf.",
-        rel_us="NATO ittifoqchisi; USMCA doirasida savdo.",
-        rel_eu="Keng qamrovli iqtisodiy va savdo bitimi (CETA).",
-    ),
-    "SA": dict(
-        leader="Muhammad bin Salmon (Valiahd shahzoda, Bosh vazir); Qirol — Salmon",
-        government="Mutlaq monarxiya",
-        gdp_usd=1260, gdp_per_capita=34500, visa_type=None, stability_score=7,
-        stability_note="Neft daromadlari va 'Vision 2030' diversifikatsiya dasturi; mintaqaviy xavfsizlik muhiti nozik.",
-        rel_us="Strategik xavfsizlik va energetika hamkorligi.",
-        rel_eu="Savdo va energetika sherigi.",
-    ),
-    "AE": dict(
-        leader="Muhammad bin Zoyid Al Nahyon (Prezident)",
-        government="Federal mutlaq monarxiya",
-        gdp_usd=540, gdp_per_capita=50000, visa_type="Vizasiz", stability_score=8,
-        stability_note="Diversifikatsiyalangan iqtisodiyot, moliya va logistika markazi; O'zbekiston fuqarolari uchun vizasiz rejim (2024-yildan).",
-        rel_us="Yaqin xavfsizlik va iqtisodiy hamkorlik.",
-        rel_eu="Savdo va investitsiya sherigi.",
-    ),
-
-    # =====================================================================
-    # 1-GURUH: Yevropa Ittifoqi (qolgan a'zolar), Ukraina, Gruziya, Moldova
-    # Tekshirilgan (veb-manba bilan, 2026-noyabr): BG, LV, SI, DK, MT, NL, SE, ES, CY, UA, GE, IT
-    # Xotiradan (YEI iyun-2026 o'zgarishlar ro'yxatida yo'q, lekin qayta tekshiring):
-    #   AT, BE, HR, EE, FI, GR, IE, LT, LU, PL, PT, RO, SK, MD
-    # =====================================================================
-    "AT": dict(
-        leader="Kristian Shtoker (Kantsler)",
-        government="Federal parlament respublikasi",
-        gdp_usd=540, gdp_per_capita=59000, stability_score=8,
-        stability_note="Barqaror institutlar va yuqori daromad; NATO'ga a'zo emas (doimiy neytralitet).",
-        rel_us="NATO a'zosi emas; neytral, iqtisodiy va siyosiy hamkorlik.",
-    ),
-    "BE": dict(
-        leader="Bart De Vever (Bosh vazir)",
-        government="Federal parlament konstitutsiyaviy monarxiyasi",
-        gdp_usd=670, gdp_per_capita=57000, stability_score=7,
-        stability_note="YEI va NATO shtab-kvartiralari joylashgan; murakkab federal tuzilma va byudjet islohotlari.",
-    ),
-    "BG": dict(
-        leader="Rumen Radev (Bosh vazir)",
-        government="Parlament respublikasi",
-        gdp_usd=110, gdp_per_capita=17000, stability_score=6,
-        stability_note="2026-yil aprel saylovlarida Radevning «Progressive Bulgaria» partiyasi ko'pchilik oldi; uzoq davom etgan siyosiy beqarorlikdan so'ng yagona partiyaviy hukumat.",
-    ),
-    "HR": dict(
-        leader="Andrey Plenkovich (Bosh vazir)",
-        government="Parlament respublikasi",
-        gdp_usd=90, gdp_per_capita=23500, stability_score=8,
-        stability_note="Yevro hududi va Shengen a'zosi (2023-yildan); turizmga tayanuvchi barqaror iqtisodiyot.",
-    ),
-    "CY": dict(
-        leader="Nikos Xristodulidis (Prezident)",
-        government="Prezidentlik respublikasi",
-        gdp_usd=36, gdp_per_capita=38000, stability_score=7,
-        stability_note="Orol bo'lingan holda: shimoli Turkiya tomonidan nazorat qilinadi (muammo hal bo'lmagan); moliya va xizmatlar sektori kuchli.",
-        rel_us="NATO a'zosi emas; xavfsizlik va energetika bo'yicha hamkorlik.",
-    ),
-    "CZ": dict(
-        leader="Andrey Babish (Bosh vazir)",
-        government="Parlament respublikasi",
-        gdp_usd=380, gdp_per_capita=35000, stability_score=7,
-        stability_note="Babish boshchiligidagi yangi koalitsiya Ukrainaga yordam siyosatini yumshatishga moyil.",
-    ),
-    "DK": dict(
-        leader="Mette Frederiksen (Bosh vazir)",
-        government="Parlament konstitutsiyaviy monarxiyasi",
-        gdp_usd=450, gdp_per_capita=75000, stability_score=9,
-        stability_note="2026-yil martdagi saylovdan keyin Frederiksen uchinchi marta hukumat boshlig'i bo'ldi (3-iyun); Grenlandiya bo'yicha AQSh bosimi muhim masala.",
-    ),
-    "EE": dict(
-        leader="Kristen Mixal (Bosh vazir)",
-        government="Parlament respublikasi",
-        gdp_usd=45, gdp_per_capita=33000, stability_score=8,
-        stability_note="Raqamli boshqaruv yetakchisi; Rossiya chegarasi tufayli mudofaa xarajatlari yuqori.",
-    ),
-    "FI": dict(
-        leader="Petteri Orpo (Bosh vazir); Prezident — Aleksandr Stubb",
-        government="Parlament respublikasi",
-        gdp_usd=310, gdp_per_capita=55000, stability_score=9,
-        stability_note="2023-yilda NATO'ga qo'shilgan; Rossiya bilan uzun chegara, kuchli mudofaa va institutlar.",
-    ),
-    "GR": dict(
-        leader="Kiriakos Mitsotakis (Bosh vazir)",
-        government="Parlament respublikasi",
-        gdp_usd=280, gdp_per_capita=27000, stability_score=7,
-        stability_note="Qarz inqirozidan keyin tiklangan iqtisodiyot; Turkiya bilan Egey dengizi bo'yicha nizolar saqlanadi.",
-    ),
-    "IE": dict(
-        leader="Mixol Martin (Taoiseach — Bosh vazir)",
-        government="Parlament respublikasi",
-        gdp_usd=600, gdp_per_capita=112000, stability_score=9,
-        stability_note="Yirik transmilliy kompaniyalar soliq bazasi hisobiga yuqori YIM; NATO'ga a'zo emas (harbiy neytral).",
-        rel_us="NATO a'zosi emas; kuchli iqtisodiy va investitsiya aloqalari.",
-    ),
-    "LV": dict(
-        leader="Andris Kulbergs (Bosh vazir)",
-        government="Parlament respublikasi",
-        gdp_usd=45, gdp_per_capita=23500, stability_score=7,
-        stability_note="2026-yil 3-oktabr saylovida Kulbergsning Birlashgan ro'yxati rekord natija (41 o'rin) bilan g'alaba qildi; Rossiya xavfi va dronlar masalasi dolzarb.",
-    ),
-    "LT": dict(
-        leader="Inga Ruginene (Bosh vazir)",
-        government="Yarim prezidentlik respublikasi",
-        gdp_usd=85, gdp_per_capita=29000, stability_score=8,
-        stability_note="Rossiya va Belarus chegarasida; mudofaa xarajatlari yuqori, Ukrainaning qat'iy tarafdori.",
-    ),
-    "LU": dict(
-        leader="Lyuk Friden (Bosh vazir)",
-        government="Parlament konstitutsiyaviy monarxiyasi (Buyuk gertsogligi)",
-        gdp_usd=95, gdp_per_capita=140000, stability_score=9,
-        stability_note="Dunyodagi eng yuqori jon boshiga YIMdan biri; moliya markazi.",
-    ),
-    "MT": dict(
-        leader="Robert Abela (Bosh vazir)",
-        government="Parlament respublikasi",
-        gdp_usd=30, gdp_per_capita=54000, stability_score=8,
-        stability_note="2026-yil 31-may saylovida Leyboristlar partiyasi g'alaba qildi (Abela uchinchi muddat); NATO'ga a'zo emas.",
-        rel_us="NATO a'zosi emas; neytral, hamkorlik mavjud.",
-    ),
-    "NL": dict(
-        leader="Rob Yetten (Bosh vazir)",
-        government="Parlament konstitutsiyaviy monarxiyasi",
-        gdp_usd=1300, gdp_per_capita=71000, stability_score=7,
-        stability_note="2026-yil fevralida ozchilik koalitsiya hukumati (D66, CDA, VVD) ishga tushdi; 2026-noyabrda koalitsiya ichida inqiroz muzokaralari davom etmoqda.",
-    ),
-    "PL": dict(
-        leader="Donald Tusk (Bosh vazir); Prezident — Karol Navrotskiy",
-        government="Parlament respublikasi",
-        gdp_usd=920, gdp_per_capita=25000, stability_score=7,
-        stability_note="YEIning eng tez o'sayotgan yirik iqtisodiyotlaridan biri; NATOda eng yuqori mudofaa xarajatlaridan biri; hukumat va prezident o'rtasida siyosiy qarama-qarshilik.",
-    ),
-    "PT": dict(
-        leader="Luis Montenegro (Bosh vazir)",
-        government="Yarim prezidentlik respublikasi",
-        gdp_usd=330, gdp_per_capita=31000, stability_score=8,
-        stability_note="Barqaror ozchilik hukumati, turizm va xizmatlar o'sishi.",
-    ),
-    "RO": dict(
-        leader="Ilie Bolojan (Bosh vazir); Prezident — Nikushor Dan",
-        government="Yarim prezidentlik respublikasi",
-        gdp_usd=380, gdp_per_capita=20000, stability_score=5,
-        stability_note="Yuqori byudjet taqchilligi va siyosiy koalitsiya bosimi; Ukraina chegarasi tufayli xavfsizlik ahamiyati yuqori.",
-    ),
-    "SK": dict(
-        leader="Robert Fitso (Bosh vazir)",
-        government="Parlament respublikasi",
-        gdp_usd=140, gdp_per_capita=25500, stability_score=6,
-        stability_note="Ukrainaga yordam va Rossiya masalasida YEI bosh oqimidan farq qiluvchi siyosat.",
-    ),
-    "SI": dict(
-        leader="Yanez Yansha (Bosh vazir)",
-        government="Parlament respublikasi",
-        gdp_usd=75, gdp_per_capita=35500, stability_score=7,
-        stability_note="2026-yil mart saylovida «Svoboda» ozgina oldinda chiqqan bo'lsa-da, parlament Yanshani Bosh vazir etib saylab, o'ng markaz koalitsiyasi tuzdi (may).",
-    ),
-    "ES": dict(
-        leader="Pedro Sanches (Bosh vazir)",
-        government="Parlament konstitutsiyaviy monarxiyasi",
-        gdp_usd=1830, gdp_per_capita=38000, stability_score=7,
-        stability_note="Yevropadagi eng tez o'sayotgan yirik iqtisodiyotlardan biri; ozchilik koalitsiyasi tufayli qonunchilikda qiyinchiliklar.",
-    ),
-    "SE": dict(
-        leader="Ulf Kristersson (vaqtinchalik hukumat boshlig'i)",
-        government="Parlament konstitutsiyaviy monarxiyasi",
-        gdp_usd=600, gdp_per_capita=56000, stability_score=7,
-        stability_note="2026-yil 13-sentyabr saylovida chap markaz blok 176:173 hisobida g'alaba qildi, ammo yangi hukumat 2026-noyabr holatiga shakllanmagan; Kristersson vaqtinchalik boshqarmoqda (holat o'zgarishi mumkin).",
-    ),
-    # ----- Sharqiy Yevropa (YEI tashqarisida) -----
-    "UA": dict(
-        leader="Volodimir Zelenskiy (Prezident)",
-        government="Yarim prezidentlik respublikasi (harbiy holat)",
-        gdp_usd=190, gdp_per_capita=5300, visa_type=None, stability_score=2,
-        stability_note="Rossiya bilan urush davom etmoqda; 2026-noyabrda Kiyev joriy front chizig'ida o't ochishni to'xtatishga tayyorligini bildirdi. Saylovlar harbiy holat sababli o'tkazilmagan.",
-        rel_us="Harbiy va moliyaviy yordam; tinchlik muzokaralarida AQSh bosimi.",
-        rel_eu="Nomzod davlat (2022-yildan); katta moliyaviy va harbiy yordam.",
-    ),
-    "GE": dict(
-        leader="Irakli Kobaxidze (Bosh vazir)",
-        government="Parlament respublikasi",
-        gdp_usd=33, gdp_per_capita=8900, visa_type=None, stability_score=4,
-        stability_note="Hukmron «Gruzin orzusi» va muxolifat o'rtasida siyosiy qutblanish; YEIga kirish jarayoni amalda to'xtagan.",
-        rel_us="Munosabatlar sovuqlashgan; cheklangan hamkorlik.",
-        rel_eu="Nomzod maqomi, lekin kirish jarayoni amalda to'xtagan.",
-    ),
-    "MD": dict(
-        leader="Maya Sandu (Prezident)",
-        government="Parlament respublikasi",
-        gdp_usd=17, gdp_per_capita=6800, visa_type=None, stability_score=5,
-        stability_note="Yevropaga yo'nalgan siyosat; Pridnestrovye mojarosi va energetika bog'liqligi asosiy xavflar.",
-        rel_us="Hamkorlik va rivojlanish yordami.",
-        rel_eu="Nomzod davlat; a'zolik muzokaralari 2024-yilda boshlangan.",
-    ),
-}
-
-
-def get_organizations_list(cca2: str) -> list:
-    orgs = ["BMT"]
-    if cca2 in SCO_MEMBERS: orgs.append("SCO")
-    if cca2 in NATO_MEMBERS: orgs.append("NATO")
-    if cca2 in BRICS_MEMBERS: orgs.append("BRICS")
-    if cca2 in OTS_MEMBERS: orgs.append("OTS")
-    if cca2 in G7_MEMBERS: orgs.append("G7")
-    if cca2 in EU_MEMBERS: orgs.append("EU")
-    if cca2 in CSTO_MEMBERS: orgs.append("CSTO")
-    return orgs
-
-
-def enrich(c: dict) -> dict:
-    """
-    Ustuvorlik: CURATED > countries.json dagi qiymat > umumiy qoida > None.
-    None qiymat bazaga NULL bo'lib yoziladi va frontend'da "—" ko'rinadi.
-    """
-    cca2 = (c.get("cca2") or "").upper()
-    pop = c.get("population") or 0
-    cur = CURATED.get(cca2, {})
-
-    org_list = get_organizations_list(cca2)
-    org_str = ", ".join(org_list)
-
-    gdp_usd = cur.get("gdp_usd", c.get("gdp_usd"))
-    gdp_per_capita = cur.get("gdp_per_capita", c.get("gdp_per_capita"))
-    if gdp_per_capita is None and gdp_usd and pop > 0:
-        gdp_per_capita = round((gdp_usd * 1e9) / pop)
-
-    # Viza: aniq yozuv -> umumiy qoida -> noma'lum (None)
-    if "visa_type" in cur:
-        visa_type = cur["visa_type"]
-    elif c.get("visa_type"):
-        visa_type = c["visa_type"]
-    elif cca2 in VISA_REQUIRED_GENERAL:
-        visa_type = "Viza kerak"
-    else:
-        visa_type = None
-
-    rel_us = cur.get("rel_us") or c.get("rel_us")
-    if not rel_us and cca2 in NATO_MEMBERS:
-        rel_us = "NATO ittifoqchisi"
-    rel_eu = cur.get("rel_eu") or c.get("rel_eu")
-    if not rel_eu and cca2 in EU_MEMBERS:
-        rel_eu = "YEI a'zosi"
-
-    stability_note = cur.get("stability_note") or c.get("stability_note")
-    if not stability_note:
-        stability_note = f"A'zolik va xalqaro maqom: {org_str}"
-
-    return {
-        "gdp_usd": gdp_usd,
-        "gdp_per_capita": gdp_per_capita,
-        "government": cur.get("government") or c.get("government"),
-        "leader": cur.get("leader") or c.get("leader"),
-        "visa_type": visa_type,
-        "rel_uz": org_str,  # Tashkilotlar ro'yxati shu ustunda saqlanadi (frontend filtri ishlatadi)
-        "rel_us": rel_us,
-        "rel_eu": rel_eu,
-        "stability_score": cur.get("stability_score", c.get("stability_score")),
-        "stability_note": stability_note,
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IR Explorer — Xalqaro tahlil platformasi</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,500;9..144,650&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.css" />
+  <style>
+    :root {
+      --ink: #081018;
+      --panel: rgba(14, 24, 38, 0.92);
+      --line: #2a3b52;
+      --text: #eef3fb;
+      --muted: #93a4bb;
+      --brass: #d4b483;
+      --blue: #6ea8ff;
+      --ok: #3ecf8e;
+      --warn: #e0b04a;
+      --bad: #ef6b6b;
+      --shadow: 0 24px 60px rgba(0,0,0,.45);
     }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      background: radial-gradient(1200px 600px at 10% -10%, #163152, transparent), var(--ink);
+      color: var(--text);
+      font-family: "Instrument Sans", system-ui, sans-serif;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px 18px;
+      flex-wrap: wrap;
+      border-bottom: 1px solid var(--line);
+      background: var(--panel);
+      backdrop-filter: blur(12px);
+    }
+    .brand { display: flex; align-items: baseline; gap: 10px; }
+    .brand h1 {
+      margin: 0;
+      font-family: Fraunces, serif;
+      font-size: 22px;
+      font-weight: 650;
+    }
+    .brand span { color: var(--brass); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
+    .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .status { color: var(--muted); font-size: 13px; }
+    button, select, input {
+      font: inherit;
+      color: var(--text);
+    }
+    button {
+      background: linear-gradient(180deg, #2a4d7c, #1d3558);
+      border: 1px solid #3d5f8a;
+      padding: 9px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    button.ghost { background: transparent; }
+    button.primary { background: linear-gradient(180deg, #c9a56d, #9a7440); border-color: #e0c48d; color: #1a1208; font-weight: 600; }
+    .layout {
+      display: grid;
+      grid-template-columns: 340px 1fr 380px;
+      height: calc(100vh - 58px);
+    }
+    aside, .news {
+      overflow: auto;
+      padding: 12px;
+      background: rgba(8,16,24,.55);
+      border-right: 1px solid var(--line);
+    }
+    .news { border-right: none; border-left: 1px solid var(--line); }
+    .filters { display: grid; gap: 8px; margin-bottom: 10px; }
+    input, select {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: #0d1828;
+    }
+    .country {
+      display: grid;
+      grid-template-columns: 18px 36px 1fr;
+      gap: 8px;
+      align-items: center;
+      padding: 8px;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    .country:hover, .country.active { background: #152538; }
+    .country img { width: 36px; height: 24px; object-fit: cover; border-radius: 3px; }
+    .country small { color: var(--muted); }
+    .visa {
+      display: inline-block;
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      margin-left: 6px;
+    }
+    .visa.ok { background: rgba(62,207,142,.15); color: var(--ok); }
+    .visa.warn { background: rgba(224,176,74,.15); color: var(--warn); }
+    .visa.bad { background: rgba(239,107,107,.15); color: var(--bad); }
+    #map { height: 100%; position: relative; background: #0a1422; }
+    .map-msg {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      text-align: center; padding: 24px; color: var(--muted); line-height: 1.5;
+    }
+    .mapboxgl-popup-content {
+      background: #122033; color: #eef3fb; border: 1px solid var(--line);
+      border-radius: 10px; padding: 10px 14px; font-family: "Instrument Sans", system-ui, sans-serif;
+    }
+    .mapboxgl-popup-anchor-top .mapboxgl-popup-tip { border-bottom-color: #122033; }
+    .mapboxgl-popup-anchor-bottom .mapboxgl-popup-tip { border-top-color: #122033; }
+    .mapboxgl-popup-anchor-left .mapboxgl-popup-tip { border-right-color: #122033; }
+    .mapboxgl-popup-anchor-right .mapboxgl-popup-tip { border-left-color: #122033; }
+    .mapboxgl-popup-close-button { color: var(--muted); }
+    .card {
+      background: #101b2c;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .card img { width: 100%; border-radius: 10px; margin: 8px 0; max-height: 140px; object-fit: cover; }
+    .card a { color: var(--blue); }
+    .tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+    .tag { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: #1b2c44; color: #c5d4ea; }
+    .overlay {
+      position: fixed; inset: 0; background: rgba(4,8,14,.72);
+      display: none; align-items: center; justify-content: center;
+      padding: 24px; z-index: 2000;
+    }
+    .overlay.show { display: flex; }
+    .modal, .compare-box {
+      width: min(1000px, 96vw);
+      max-height: 90vh;
+      overflow: auto;
+      background: #0e1828;
+      border: 1px solid #355070;
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+      padding: 20px;
+    }
+    .modal-head { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+    .modal-head img { width: 72px; height: 48px; object-fit: cover; border-radius: 6px; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 16px 0; }
+    .stat {
+      background: #122033;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .stat b { display: block; font-size: 12px; color: var(--muted); font-weight: 500; margin-bottom: 4px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { border-bottom: 1px solid var(--line); padding: 10px; text-align: left; vertical-align: top; }
+    th { color: var(--brass); font-weight: 600; }
+    .compare-selects { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 15px 0; }
+    @media (max-width: 1180px) {
+      .layout { grid-template-columns: 1fr; height: auto; }
+      #map { height: 420px; }
+      .grid { grid-template-columns: 1fr 1fr; }
+      .compare-selects { grid-template-columns: 1fr 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>IR Explorer</h1>
+      <span>Xalqaro tahlil</span>
+    </div>
+    <div class="actions">
+      <div class="status" id="status">Yuklanmoqda…</div>
+      <button class="ghost" id="btnCsv" title="Filtrlangan davlatlar ro'yxatini CSV (Excel) qilib yuklab olish">⬇ CSV</button>
+      <button class="primary" id="btnCompare">Solishtirish</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside>
+      <div class="filters">
+        <input id="search" placeholder="Davlat, poytaxt yoki kod…" />
+        
+        <!-- Xalqaro tashkilotlar va Bloklar bo'yicha filtr menyusi -->
+        <select id="orgFilter">
+          <option value="">Barcha tashkilotlar / Bloklar</option>
+          <option value="NATO">NATO (Shimoliy Atlantika Bloki)</option>
+          <option value="BRICS">BRICS (Iqtisodiy Alyans)</option>
+          <option value="SCO">SHXT (Shanxay Hamkorligi)</option>
+          <option value="OTS">TDT (Turk Davlatlari Tashkiloti)</option>
+          <option value="EU">YEI (Yevropa Ittifoqi)</option>
+          <option value="G7">G7 (Katta Yettilik)</option>
+          <option value="CSTO">KXShT (Harbiy Blok)</option>
+        </select>
+
+        <select id="region">
+          <option value="">Barcha regionlar</option>
+        </select>
+        <select id="visa">
+          <option value="">Barcha viza turlari</option>
+          <option>Vizasiz</option>
+          <option>e-Visa</option>
+          <option>Kelganda viza</option>
+          <option>Viza kerak</option>
+          <option>Mahalliy</option>
+        </select>
+      </div>
+      <div id="list"></div>
+    </aside>
+    <div id="map"></div>
+    <section class="news">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:6px;">
+        <h2 style="margin:6px 0;font-family:Fraunces,serif;font-size:20px;">Yangiliklar va AI tahlil</h2>
+        <button id="refreshNewsBtn" class="ghost" style="white-space:nowrap; border:1px solid var(--line, #444); border-radius:8px; padding:6px 12px; cursor:pointer;">🔄 Yangilash</button>
+      </div>
+      <div id="news"></div>
+    </section>
+  </div>
+
+  <div class="overlay" id="modalOverlay">
+    <div class="modal" id="modal"></div>
+  </div>
+  <div class="overlay" id="compareOverlay">
+    <div class="compare-box" id="compareBox"></div>
+  </div>
+
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
+  <script>
+    // ---------- Xarita (Mapbox GL JS) ----------
+    // Token backend'dan olinadi (/api/config <- Render Environment: MAPBOX_TOKEN).
+    let map = null;
+    let mapReady = null; // Promise: xarita va "countries" qatlami tayyor bo'lganda resolve
+    let popup = null;
+    const SRC = "countries-src";
+    const emptyFC = { type: "FeatureCollection", features: [] };
+
+    function showMapMessage(html) {
+      document.getElementById("map").innerHTML = `<div class="map-msg"><div>${html}</div></div>`;
+    }
+
+    async function initMap() {
+      let token = "";
+      try {
+        const cfg = await (await fetch("/api/config")).json();
+        token = cfg.mapbox_token || "";
+      } catch { /* quyida xabar ko'rsatiladi */ }
+
+      if (!token) {
+        showMapMessage("Xarita sozlanmagan: serverda <code>MAPBOX_TOKEN</code> muhit o'zgaruvchisi yo'q.");
+        throw new Error("MAPBOX_TOKEN yo'q");
+      }
+      if (!mapboxgl.supported()) {
+        showMapMessage("Brauzeringiz WebGL'ni qo'llab-quvvatlamaydi.");
+        throw new Error("WebGL yo'q");
+      }
+
+      mapboxgl.accessToken = token;
+      map = new mapboxgl.Map({
+        container: "map",
+        style: "mapbox://styles/mapbox/dark-v11",
+        projection: "globe",
+        center: [60, 30],
+        zoom: 1.6,
+        attributionControl: true,
+      });
+      map.addControl(new mapboxgl.NavigationControl({ visualizePitch: false }), "top-right");
+      map.on("style.load", () => map.setFog({
+        color: "rgb(12, 20, 34)", "high-color": "rgb(30, 60, 110)",
+        "horizon-blend": 0.04, "space-color": "rgb(6, 10, 18)", "star-intensity": 0.35,
+      }));
+
+      await new Promise((resolve, reject) => {
+        map.on("load", resolve);
+        map.on("error", (e) => {
+          // Token xatosi (401) — foydalanuvchiga aniq xabar
+          if (e && e.error && e.error.status === 401) {
+            showMapMessage("Mapbox tokeni yaroqsiz yoki URL cheklovi mos emas.");
+            reject(e.error);
+          }
+        });
+      });
+
+      map.addSource(SRC, { type: "geojson", data: emptyFC, promoteId: "cca3" });
+      map.addLayer({
+        id: "countries-glow", type: "circle", source: SRC,
+        paint: { "circle-radius": 11, "circle-color": "#6ea8ff", "circle-opacity": 0.12, "circle-blur": 0.8 },
+      });
+      map.addLayer({
+        id: "countries-dots", type: "circle", source: SRC,
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 1, 3.5, 5, 6, 8, 8],
+          "circle-color": ["case", ["boolean", ["feature-state", "selected"], false], "#d4b483", "#6ea8ff"],
+          "circle-stroke-color": "#d4b483",
+          "circle-stroke-width": 1,
+          "circle-opacity": 0.9,
+        },
+      });
+
+      popup = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: 10 });
+      map.on("mouseenter", "countries-dots", (e) => {
+        map.getCanvas().style.cursor = "pointer";
+        const f = e.features[0];
+        const c = countries.find((x) => x.cca3 === f.properties.cca3);
+        if (c) popup.setLngLat(f.geometry.coordinates).setHTML(popupHtml(c)).addTo(map);
+      });
+      map.on("mouseleave", "countries-dots", () => {
+        map.getCanvas().style.cursor = "";
+        popup.remove();
+      });
+      map.on("click", "countries-dots", (e) => {
+        const f = e.features[0];
+        const c = countries.find((x) => x.cca3 === f.properties.cca3);
+        if (c) openModal(c);
+      });
+    }
+    mapReady = initMap();
+    mapReady.catch((err) => console.error("Xarita:", err));
+
+    function updateMapPoints(items) {
+      if (!map || !map.getSource(SRC)) return;
+      map.getSource(SRC).setData({
+        type: "FeatureCollection",
+        features: items
+          .filter((c) => c.lat != null && c.lng != null)
+          .map((c) => ({
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [c.lng, c.lat] },
+            properties: { cca3: c.cca3 },
+          })),
+      });
+    }
+
+    // XSS'dan himoya: tashqi manbadan (RSS) kelgan matnni HTML'ga qo'yishdan oldin tozalaymiz
+    const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (ch) => (
+      { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]
+    ));
+    const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "#");
+
+    let countries = [];
+    let selected = new Set();
+    let compareCodes = ["UZB", "USA", "CHN", "TUR"];
+
+    const visaClass = (v) => {
+      if (v === "Vizasiz" || v === "Mahalliy") return "ok";
+      if (v === "e-Visa" || v === "Kelganda viza") return "warn";
+      return "bad";
+    };
+    const fmt = (n) => n == null ? "—" : Number(n).toLocaleString("uz-UZ");
+    const gdp = (n) => n == null ? "—" : `$${Number(n).toLocaleString("uz-UZ")} mlrd`;
+    // ---------- CSV (Excel) eksport ----------
+    function downloadCSV(filename, headers, rows) {
+      const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const text = [headers, ...rows].map((r) => r.map(q).join(",")).join("\r\n");
+      // \ufeff (BOM) — Excel o'zbekcha/kirill harflarni to'g'ri ochishi uchun
+      const blob = new Blob(["\ufeff" + text], { type: "text/csv;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+
+    function exportCountriesCSV() {
+      const items = filtered();
+      const headers = ["Davlat", "Kod", "Poytaxt", "Region", "Aholi", "YIM (mlrd $)", "YIM/kishi ($)",
+        "Rahbar", "Boshqaruv", "Viza (O'zbekiston pasporti)", "Tashkilotlar", "Barqarorlik (1-10, ekspert bahosi)",
+        "AQSh bilan", "YEI bilan", "Izoh"];
+      const rows = items.map((c) => [c.name, c.cca3, c.capital, c.region, c.population, c.gdp_usd, c.gdp_per_capita,
+        c.leader, c.government, c.visa_type, c.rel_uz, c.stability_score, c.rel_us, c.rel_eu, c.stability_note]);
+      downloadCSV(`ir-explorer-davlatlar-${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+    }
+
+    function exportCompareCSV() {
+      const picked = compareCodes.map((code) => countries.find((c) => c.cca3 === code)).filter(Boolean);
+      if (!picked.length) return;
+      const fields = [
+        ["Poytaxt", (c) => c.capital], ["Aholi", (c) => c.population], ["YIM (mlrd $)", (c) => c.gdp_usd],
+        ["YIM/kishi ($)", (c) => c.gdp_per_capita], ["Maydon, km²", (c) => c.area], ["Region", (c) => c.region],
+        ["Rahbar", (c) => c.leader], ["Boshqaruv", (c) => c.government], ["Viza", (c) => c.visa_type],
+        ["Tashkilotlar", (c) => c.rel_uz], ["Barqarorlik (1-10)", (c) => c.stability_score],
+        ["AQSh aloqasi", (c) => c.rel_us], ["YEI aloqasi", (c) => c.rel_eu], ["Izoh", (c) => c.stability_note],
+      ];
+      downloadCSV("ir-explorer-solishtirish.csv", ["Ko'rsatkich", ...picked.map((c) => c.name)],
+        fields.map(([label, fn]) => [label, ...picked.map(fn)]));
+    }
+
+    const stab = (c) => c.stability_score == null ? "—" : `${c.stability_score} / 10`;
+    const money = (n) => n == null ? "—" : `$${Number(n).toLocaleString("uz-UZ")}`;
+
+    function filtered() {
+      const q = document.getElementById("search").value.toLowerCase();
+      const org = document.getElementById("orgFilter").value;
+      const region = document.getElementById("region").value;
+      const visa = document.getElementById("visa").value;
+
+      return countries.filter((c) => {
+        const hay = `${c.name} ${c.capital || ""} ${c.cca3}`.toLowerCase();
+        const matchesQ = !q || hay.includes(q);
+        const matchesRegion = !region || c.region === region;
+        const matchesVisa = !visa || c.visa_type === visa;
+        
+        // Tashkilotlar bo'yicha filtrlash
+        const orgsStr = c.rel_uz || "";
+        const matchesOrg = !org || orgsStr.includes(org);
+
+        return matchesQ && matchesRegion && matchesVisa && matchesOrg;
+      });
+    }
+
+    function renderList() {
+      const items = filtered();
+      
+      // Xaritadagi nuqtalarni filtr bilan sinxronlash
+      updateMapPoints(items);
+
+      document.getElementById("list").innerHTML = items.map((c) => `
+        <div class="country ${selected.has(c.cca3) ? "active" : ""}" data-cca3="${c.cca3}">
+          <input type="checkbox" ${selected.has(c.cca3) ? "checked" : ""} data-check="${c.cca3}" />
+          <img src="${c.flag_png || ""}" alt="" />
+          <div>
+            <div>${c.name}<span class="visa ${visaClass(c.visa_type)}">${c.visa_type || "—"}</span></div>
+            <small>${c.capital || "Poytaxt yo'q"} · ${c.region || ""}</small>
+          </div>
+        </div>
+      `).join("");
+
+      document.querySelectorAll(".country").forEach((el) => {
+        el.addEventListener("click", (e) => {
+          if (e.target.dataset.check != null || e.target.type === "checkbox") return;
+          const c = countries.find((x) => x.cca3 === el.dataset.cca3);
+          if (c) openModal(c);
+        });
+      });
+      document.querySelectorAll("[data-check]").forEach((box) => {
+        box.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const code = box.dataset.check;
+          if (box.checked) selected.add(code); else selected.delete(code);
+        });
+      });
+    }
+
+    function popupHtml(c) {
+      return `<b>${c.name}</b><br>${c.capital || "—"}<br><small>Batafsil uchun bosing</small>`;
+    }
+
+    function openModal(c) {
+      if (map && c.lat != null && c.lng != null) {
+        map.flyTo({ center: [c.lng, c.lat], zoom: 4, essential: true });
+      }
+      document.getElementById("modal").innerHTML = `
+        <div class="modal-head">
+          <div style="display:flex;gap:12px;align-items:center;">
+            <img src="${c.flag_png || ""}" alt="" />
+            <div>
+              <h2 style="margin:0;font-family:Fraunces,serif;">${c.name}</h2>
+              <div style="color:var(--muted)">${c.cca2} · ${c.cca3} · ${c.region || ""} / ${c.subregion || ""}</div>
+            </div>
+          </div>
+          <button class="ghost" id="closeModal">Yopish</button>
+        </div>
+        <div class="grid">
+          <div class="stat"><b>Poytaxt</b>${c.capital || "—"}</div>
+          <div class="stat"><b>Aholi</b>${fmt(c.population)}</div>
+          <div class="stat"><b>YIM (GDP)</b>${gdp(c.gdp_usd)}</div>
+          <div class="stat"><b>YIM / kishi</b>${money(c.gdp_per_capita)}</div>
+          <div class="stat"><b>Maydon</b>${fmt(c.area)} km²</div>
+          <div class="stat"><b>Viza (O‘zbekiston pasporti)</b><span class="visa ${visaClass(c.visa_type)}">${c.visa_type || "—"}</span></div>
+        </div>
+        <div class="grid">
+          <div class="stat"><b>Davlat rahbari</b>${c.leader || "—"}</div>
+          <div class="stat"><b>Boshqaruv shakli</b>${c.government || "—"}</div>
+          <div class="stat"><b>Barqarorlik <small style="font-weight:400">(ekspert bahosi)</small></b>${stab(c)}</div>
+        </div>
+        <div class="card"><b>Siyosiy-iqtisodiy barqarorlik</b><p>${c.stability_note || "—"}</p></div>
+        <div class="grid">
+          <div class="stat"><b>Tashkilotlar va A'zolik</b>${c.rel_uz || "—"}</div>
+          <div class="stat"><b>AQSh bilan</b>${c.rel_us || "—"}</div>
+          <div class="stat"><b>Yevropa Ittifoqi bilan</b>${c.rel_eu || "—"}</div>
+        </div>
+      `;
+      document.getElementById("modalOverlay").classList.add("show");
+      document.getElementById("closeModal").onclick = closeModal;
+    }
+
+    function closeModal() {
+      document.getElementById("modalOverlay").classList.remove("show");
+    }
+
+    function renderCompareTable() {
+      const picked = compareCodes.map(code => countries.find(c => c.cca3 === code)).filter(Boolean);
+      
+      const rows = [
+        ["Bayroq", (c) => `<img src="${c.flag_png}" width="48" alt="">`],
+        ["Poytaxt", (c) => c.capital || "—"],
+        ["Aholi", (c) => fmt(c.population)],
+        ["YIM", (c) => gdp(c.gdp_usd)],
+        ["YIM / kishi", (c) => money(c.gdp_per_capita)],
+        ["Maydon, km²", (c) => fmt(c.area)],
+        ["Region", (c) => `${c.region || "—"}`],
+        ["Rahbar", (c) => c.leader || "—"],
+        ["Boshqaruv", (c) => c.government || "—"],
+        ["Viza", (c) => c.visa_type || "—"],
+        ["Tashkilotlar va Maqom", (c) => c.rel_uz || "—"],
+        ["Barqarorlik (ekspert bahosi)", (c) => stab(c)],
+        ["AQSh aloqasi", (c) => c.rel_us || "—"],
+        ["YEI aloqasi", (c) => c.rel_eu || "—"],
+      ];
+
+      document.getElementById("compareBox").innerHTML = `
+        <div class="modal-head">
+          <h2 style="margin:0;font-family:Fraunces,serif;">Davlatlarni solishtirish</h2>
+          <div style="display:flex;gap:8px;">
+            <button class="ghost" id="csvCompare">⬇ CSV</button>
+            <button class="ghost" id="closeCompare">Yopish</button>
+          </div>
+        </div>
+        <p style="color:var(--muted)">Solishtirish uchun istalgan 4 ta davlatni tanlang:</p>
+        
+        <div class="compare-selects">
+          ${[0, 1, 2, 3].map(i => `
+            <div>
+              <small style="color:var(--brass)">${i + 1}-davlat:</small>
+              <select class="c-select" data-idx="${i}">
+                <option value="">-- Tanlang --</option>
+                ${countries.map(c => `<option value="${c.cca3}" ${compareCodes[i] === c.cca3 ? 'selected' : ''}>${c.name}</option>`).join("")}
+              </select>
+            </div>
+          `).join("")}
+        </div>
+
+        <div style="overflow-x:auto;">
+          <table>
+            <thead><tr><th>Ko'rsatkich</th>${picked.map((c) => `<th>${c.name}</th>`).join("")}</tr></thead>
+            <tbody>
+              ${rows.map(([label, fn]) => `<tr><th>${label}</th>${picked.map((c) => `<td>${fn(c)}</td>`).join("")}</tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+
+      document.getElementById("csvCompare").onclick = exportCompareCSV;
+      document.getElementById("closeCompare").onclick = () => {
+        document.getElementById("compareOverlay").classList.remove("show");
+      };
+
+      document.querySelectorAll(".c-select").forEach(sel => {
+        sel.addEventListener("change", (e) => {
+          const idx = Number(e.target.dataset.idx);
+          compareCodes[idx] = e.target.value;
+          renderCompareTable();
+        });
+      });
+    }
+
+    function openCompare() {
+      if (selected.size > 0) {
+        compareCodes = Array.from(selected).slice(0, 4);
+      }
+      renderCompareTable();
+      document.getElementById("compareOverlay").classList.add("show");
+    }
+
+    async function loadCountries() {
+      const res = await fetch("/api/countries");
+      const payload = await res.json();
+      countries = payload.data || [];
+      document.getElementById("status").textContent = `${payload.count || 0} davlat bazadan ulangan`;
+      const regions = [...new Set(countries.map((c) => c.region).filter(Boolean))].sort();
+      const sel = document.getElementById("region");
+      regions.forEach((r) => {
+        const o = document.createElement("option");
+        o.value = r; o.textContent = r; sel.appendChild(o);
+      });
+      renderList();
+      // Xarita tayyor bo'lgach nuqtalarni qo'yamiz (xarita xato bersa ro'yxat baribir ishlaydi)
+      mapReady.then(() => updateMapPoints(filtered())).catch(() => {});
+    }
+
+    async function loadNews() {
+      const box = document.getElementById("news");
+      try {
+        const res = await fetch("/api/news");
+        const payload = await res.json();
+        const items = payload.results || [];
+        if (!items.length) {
+          box.innerHTML = "<p>Yangiliklar hozircha yo‘q. «🔄 Yangilash» tugmasini bosing.</p>";
+          return;
+        }
+        box.innerHTML = items.map((n) => {
+          const a = n.analysis || {};
+          return `
+            <article class="card">
+              ${n.image ? `<img src="${esc(safeUrl(n.image))}" alt="">` : ""}
+              <h3 style="margin:0 0 6px;font-size:16px;">${esc(n.title)}</h3>
+              <small>${esc(n.published || payload.generated_at || "")} · ta’sir: ${esc(a.impact || "—")}</small>
+              <div class="tags">${(a.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</div>
+              <p style="color:var(--brass);margin:6px 0 8px;"><b>AI tahlil:</b> ${esc(a.tone || "")}</p>
+              <p>${esc(a.summary || (n.text || "").slice(0, 280))}</p>
+              <a href="${esc(safeUrl(n.link))}" target="_blank" rel="noopener">To‘liq o‘qish</a>
+            </article>`;
+        }).join("");
+      } catch {
+        box.innerHTML = "<p>Yangiliklarni yuklab bo‘lmadi.</p>";
+      }
+    }
+
+    document.getElementById("search").addEventListener("input", renderList);
+    document.getElementById("orgFilter").addEventListener("change", renderList);
+    document.getElementById("region").addEventListener("change", renderList);
+    document.getElementById("visa").addEventListener("change", renderList);
+    document.getElementById("btnCompare").addEventListener("click", openCompare);
+    document.getElementById("btnCsv").addEventListener("click", exportCountriesCSV);
+    document.getElementById("modalOverlay").addEventListener("click", (e) => {
+      if (e.target.id === "modalOverlay") closeModal();
+    });
+    document.getElementById("compareOverlay").addEventListener("click", (e) => {
+      if (e.target.id === "compareOverlay") e.currentTarget.classList.remove("show");
+    });
+
+    async function refreshNews() {
+      const btn = document.getElementById("refreshNewsBtn");
+      const box = document.getElementById("news");
+      const originalLabel = btn.textContent;
+
+      btn.disabled = true;
+      btn.textContent = "⏳ Yangilanmoqda...";
+      box.innerHTML = "<p>Kun.uz'dan eng so'nggi yangiliklar yuklanmoqda, bir necha soniya kuting...</p>";
+
+      try {
+        const res = await fetch("/api/news/refresh", { method: "POST" });
+        if (!res.ok) {
+          const errPayload = await res.json().catch(() => ({}));
+          throw new Error(errPayload.detail || `Server xatosi (${res.status})`);
+        }
+        await loadNews();
+      } catch (err) {
+        box.innerHTML = `<p>Yangilashda xatolik yuz berdi: ${err.message}</p>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = originalLabel;
+      }
+    }
+    document.getElementById("refreshNewsBtn").addEventListener("click", refreshNews);
+
+    loadCountries().catch((err) => {
+      document.getElementById("status").textContent = "API xatosi: " + err;
+    });
+    loadNews();
+  </script>
+</body>
+</html>
