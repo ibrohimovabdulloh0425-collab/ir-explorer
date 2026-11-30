@@ -11,7 +11,7 @@ so'ng `python populate_db.py` ni ishga tushiring.
 Ma'lumot holati: DATA_AS_OF sanasi. Rahbarlar tez o'zgaradi — vaqti-vaqti bilan tekshiring.
 """
 
-DATA_AS_OF = "2026-11-30"
+DATA_AS_OF = "2026-11-30"  # oxirgi marta tekshirilgan sana
 
 # ---------------------------------------------------------------------------
 # Xalqaro tashkilotlar a'zoligi
@@ -247,6 +247,180 @@ CURATED = {
         stability_note="Diversifikatsiyalangan iqtisodiyot, moliya va logistika markazi; O'zbekiston fuqarolari uchun vizasiz rejim (2024-yildan).",
         rel_us="Yaqin xavfsizlik va iqtisodiy hamkorlik.",
         rel_eu="Savdo va investitsiya sherigi.",
+    ),
+
+    # =====================================================================
+    # 1-GURUH: Yevropa Ittifoqi (qolgan a'zolar), Ukraina, Gruziya, Moldova
+    # Tekshirilgan (veb-manba bilan, 2026-noyabr): BG, LV, SI, DK, MT, NL, SE, ES, CY, UA, GE, IT
+    # Xotiradan (YEI iyun-2026 o'zgarishlar ro'yxatida yo'q, lekin qayta tekshiring):
+    #   AT, BE, HR, EE, FI, GR, IE, LT, LU, PL, PT, RO, SK, MD
+    # =====================================================================
+    "AT": dict(
+        leader="Kristian Shtoker (Kantsler)",
+        government="Federal parlament respublikasi",
+        gdp_usd=540, gdp_per_capita=59000, stability_score=8,
+        stability_note="Barqaror institutlar va yuqori daromad; NATO'ga a'zo emas (doimiy neytralitet).",
+        rel_us="NATO a'zosi emas; neytral, iqtisodiy va siyosiy hamkorlik.",
+    ),
+    "BE": dict(
+        leader="Bart De Vever (Bosh vazir)",
+        government="Federal parlament konstitutsiyaviy monarxiyasi",
+        gdp_usd=670, gdp_per_capita=57000, stability_score=7,
+        stability_note="YEI va NATO shtab-kvartiralari joylashgan; murakkab federal tuzilma va byudjet islohotlari.",
+    ),
+    "BG": dict(
+        leader="Rumen Radev (Bosh vazir)",
+        government="Parlament respublikasi",
+        gdp_usd=110, gdp_per_capita=17000, stability_score=6,
+        stability_note="2026-yil aprel saylovlarida Radevning «Progressive Bulgaria» partiyasi ko'pchilik oldi; uzoq davom etgan siyosiy beqarorlikdan so'ng yagona partiyaviy hukumat.",
+    ),
+    "HR": dict(
+        leader="Andrey Plenkovich (Bosh vazir)",
+        government="Parlament respublikasi",
+        gdp_usd=90, gdp_per_capita=23500, stability_score=8,
+        stability_note="Yevro hududi va Shengen a'zosi (2023-yildan); turizmga tayanuvchi barqaror iqtisodiyot.",
+    ),
+    "CY": dict(
+        leader="Nikos Xristodulidis (Prezident)",
+        government="Prezidentlik respublikasi",
+        gdp_usd=36, gdp_per_capita=38000, stability_score=7,
+        stability_note="Orol bo'lingan holda: shimoli Turkiya tomonidan nazorat qilinadi (muammo hal bo'lmagan); moliya va xizmatlar sektori kuchli.",
+        rel_us="NATO a'zosi emas; xavfsizlik va energetika bo'yicha hamkorlik.",
+    ),
+    "CZ": dict(
+        leader="Andrey Babish (Bosh vazir)",
+        government="Parlament respublikasi",
+        gdp_usd=380, gdp_per_capita=35000, stability_score=7,
+        stability_note="Babish boshchiligidagi yangi koalitsiya Ukrainaga yordam siyosatini yumshatishga moyil.",
+    ),
+    "DK": dict(
+        leader="Mette Frederiksen (Bosh vazir)",
+        government="Parlament konstitutsiyaviy monarxiyasi",
+        gdp_usd=450, gdp_per_capita=75000, stability_score=9,
+        stability_note="2026-yil martdagi saylovdan keyin Frederiksen uchinchi marta hukumat boshlig'i bo'ldi (3-iyun); Grenlandiya bo'yicha AQSh bosimi muhim masala.",
+    ),
+    "EE": dict(
+        leader="Kristen Mixal (Bosh vazir)",
+        government="Parlament respublikasi",
+        gdp_usd=45, gdp_per_capita=33000, stability_score=8,
+        stability_note="Raqamli boshqaruv yetakchisi; Rossiya chegarasi tufayli mudofaa xarajatlari yuqori.",
+    ),
+    "FI": dict(
+        leader="Petteri Orpo (Bosh vazir); Prezident — Aleksandr Stubb",
+        government="Parlament respublikasi",
+        gdp_usd=310, gdp_per_capita=55000, stability_score=9,
+        stability_note="2023-yilda NATO'ga qo'shilgan; Rossiya bilan uzun chegara, kuchli mudofaa va institutlar.",
+    ),
+    "GR": dict(
+        leader="Kiriakos Mitsotakis (Bosh vazir)",
+        government="Parlament respublikasi",
+        gdp_usd=280, gdp_per_capita=27000, stability_score=7,
+        stability_note="Qarz inqirozidan keyin tiklangan iqtisodiyot; Turkiya bilan Egey dengizi bo'yicha nizolar saqlanadi.",
+    ),
+    "IE": dict(
+        leader="Mixol Martin (Taoiseach — Bosh vazir)",
+        government="Parlament respublikasi",
+        gdp_usd=600, gdp_per_capita=112000, stability_score=9,
+        stability_note="Yirik transmilliy kompaniyalar soliq bazasi hisobiga yuqori YIM; NATO'ga a'zo emas (harbiy neytral).",
+        rel_us="NATO a'zosi emas; kuchli iqtisodiy va investitsiya aloqalari.",
+    ),
+    "LV": dict(
+        leader="Andris Kulbergs (Bosh vazir)",
+        government="Parlament respublikasi",
+        gdp_usd=45, gdp_per_capita=23500, stability_score=7,
+        stability_note="2026-yil 3-oktabr saylovida Kulbergsning Birlashgan ro'yxati rekord natija (41 o'rin) bilan g'alaba qildi; Rossiya xavfi va dronlar masalasi dolzarb.",
+    ),
+    "LT": dict(
+        leader="Inga Ruginene (Bosh vazir)",
+        government="Yarim prezidentlik respublikasi",
+        gdp_usd=85, gdp_per_capita=29000, stability_score=8,
+        stability_note="Rossiya va Belarus chegarasida; mudofaa xarajatlari yuqori, Ukrainaning qat'iy tarafdori.",
+    ),
+    "LU": dict(
+        leader="Lyuk Friden (Bosh vazir)",
+        government="Parlament konstitutsiyaviy monarxiyasi (Buyuk gertsogligi)",
+        gdp_usd=95, gdp_per_capita=140000, stability_score=9,
+        stability_note="Dunyodagi eng yuqori jon boshiga YIMdan biri; moliya markazi.",
+    ),
+    "MT": dict(
+        leader="Robert Abela (Bosh vazir)",
+        government="Parlament respublikasi",
+        gdp_usd=30, gdp_per_capita=54000, stability_score=8,
+        stability_note="2026-yil 31-may saylovida Leyboristlar partiyasi g'alaba qildi (Abela uchinchi muddat); NATO'ga a'zo emas.",
+        rel_us="NATO a'zosi emas; neytral, hamkorlik mavjud.",
+    ),
+    "NL": dict(
+        leader="Rob Yetten (Bosh vazir)",
+        government="Parlament konstitutsiyaviy monarxiyasi",
+        gdp_usd=1300, gdp_per_capita=71000, stability_score=7,
+        stability_note="2026-yil fevralida ozchilik koalitsiya hukumati (D66, CDA, VVD) ishga tushdi; 2026-noyabrda koalitsiya ichida inqiroz muzokaralari davom etmoqda.",
+    ),
+    "PL": dict(
+        leader="Donald Tusk (Bosh vazir); Prezident — Karol Navrotskiy",
+        government="Parlament respublikasi",
+        gdp_usd=920, gdp_per_capita=25000, stability_score=7,
+        stability_note="YEIning eng tez o'sayotgan yirik iqtisodiyotlaridan biri; NATOda eng yuqori mudofaa xarajatlaridan biri; hukumat va prezident o'rtasida siyosiy qarama-qarshilik.",
+    ),
+    "PT": dict(
+        leader="Luis Montenegro (Bosh vazir)",
+        government="Yarim prezidentlik respublikasi",
+        gdp_usd=330, gdp_per_capita=31000, stability_score=8,
+        stability_note="Barqaror ozchilik hukumati, turizm va xizmatlar o'sishi.",
+    ),
+    "RO": dict(
+        leader="Ilie Bolojan (Bosh vazir); Prezident — Nikushor Dan",
+        government="Yarim prezidentlik respublikasi",
+        gdp_usd=380, gdp_per_capita=20000, stability_score=5,
+        stability_note="Yuqori byudjet taqchilligi va siyosiy koalitsiya bosimi; Ukraina chegarasi tufayli xavfsizlik ahamiyati yuqori.",
+    ),
+    "SK": dict(
+        leader="Robert Fitso (Bosh vazir)",
+        government="Parlament respublikasi",
+        gdp_usd=140, gdp_per_capita=25500, stability_score=6,
+        stability_note="Ukrainaga yordam va Rossiya masalasida YEI bosh oqimidan farq qiluvchi siyosat.",
+    ),
+    "SI": dict(
+        leader="Yanez Yansha (Bosh vazir)",
+        government="Parlament respublikasi",
+        gdp_usd=75, gdp_per_capita=35500, stability_score=7,
+        stability_note="2026-yil mart saylovida «Svoboda» ozgina oldinda chiqqan bo'lsa-da, parlament Yanshani Bosh vazir etib saylab, o'ng markaz koalitsiyasi tuzdi (may).",
+    ),
+    "ES": dict(
+        leader="Pedro Sanches (Bosh vazir)",
+        government="Parlament konstitutsiyaviy monarxiyasi",
+        gdp_usd=1830, gdp_per_capita=38000, stability_score=7,
+        stability_note="Yevropadagi eng tez o'sayotgan yirik iqtisodiyotlardan biri; ozchilik koalitsiyasi tufayli qonunchilikda qiyinchiliklar.",
+    ),
+    "SE": dict(
+        leader="Ulf Kristersson (vaqtinchalik hukumat boshlig'i)",
+        government="Parlament konstitutsiyaviy monarxiyasi",
+        gdp_usd=600, gdp_per_capita=56000, stability_score=7,
+        stability_note="2026-yil 13-sentyabr saylovida chap markaz blok 176:173 hisobida g'alaba qildi, ammo yangi hukumat 2026-noyabr holatiga shakllanmagan; Kristersson vaqtinchalik boshqarmoqda (holat o'zgarishi mumkin).",
+    ),
+    # ----- Sharqiy Yevropa (YEI tashqarisida) -----
+    "UA": dict(
+        leader="Volodimir Zelenskiy (Prezident)",
+        government="Yarim prezidentlik respublikasi (harbiy holat)",
+        gdp_usd=190, gdp_per_capita=5300, visa_type=None, stability_score=2,
+        stability_note="Rossiya bilan urush davom etmoqda; 2026-noyabrda Kiyev joriy front chizig'ida o't ochishni to'xtatishga tayyorligini bildirdi. Saylovlar harbiy holat sababli o'tkazilmagan.",
+        rel_us="Harbiy va moliyaviy yordam; tinchlik muzokaralarida AQSh bosimi.",
+        rel_eu="Nomzod davlat (2022-yildan); katta moliyaviy va harbiy yordam.",
+    ),
+    "GE": dict(
+        leader="Irakli Kobaxidze (Bosh vazir)",
+        government="Parlament respublikasi",
+        gdp_usd=33, gdp_per_capita=8900, visa_type=None, stability_score=4,
+        stability_note="Hukmron «Gruzin orzusi» va muxolifat o'rtasida siyosiy qutblanish; YEIga kirish jarayoni amalda to'xtagan.",
+        rel_us="Munosabatlar sovuqlashgan; cheklangan hamkorlik.",
+        rel_eu="Nomzod maqomi, lekin kirish jarayoni amalda to'xtagan.",
+    ),
+    "MD": dict(
+        leader="Maya Sandu (Prezident)",
+        government="Parlament respublikasi",
+        gdp_usd=17, gdp_per_capita=6800, visa_type=None, stability_score=5,
+        stability_note="Yevropaga yo'nalgan siyosat; Pridnestrovye mojarosi va energetika bog'liqligi asosiy xavflar.",
+        rel_us="Hamkorlik va rivojlanish yordami.",
+        rel_eu="Nomzod davlat; a'zolik muzokaralari 2024-yilda boshlangan.",
     ),
 }
 
