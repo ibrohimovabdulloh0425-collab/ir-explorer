@@ -6,7 +6,7 @@
   <title>IR Explorer — Xalqaro tahlil platformasi</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,500;9..144,650&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.css" />
   <style>
     :root {
       --ink: #081018;
@@ -104,7 +104,20 @@
     .visa.ok { background: rgba(62,207,142,.15); color: var(--ok); }
     .visa.warn { background: rgba(224,176,74,.15); color: var(--warn); }
     .visa.bad { background: rgba(239,107,107,.15); color: var(--bad); }
-    #map { height: 100%; }
+    #map { height: 100%; position: relative; background: #0a1422; }
+    .map-msg {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      text-align: center; padding: 24px; color: var(--muted); line-height: 1.5;
+    }
+    .mapboxgl-popup-content {
+      background: #122033; color: #eef3fb; border: 1px solid var(--line);
+      border-radius: 10px; padding: 10px 14px; font-family: "Instrument Sans", system-ui, sans-serif;
+    }
+    .mapboxgl-popup-anchor-top .mapboxgl-popup-tip { border-bottom-color: #122033; }
+    .mapboxgl-popup-anchor-bottom .mapboxgl-popup-tip { border-top-color: #122033; }
+    .mapboxgl-popup-anchor-left .mapboxgl-popup-tip { border-right-color: #122033; }
+    .mapboxgl-popup-anchor-right .mapboxgl-popup-tip { border-left-color: #122033; }
+    .mapboxgl-popup-close-button { color: var(--muted); }
     .card {
       background: #101b2c;
       border: 1px solid var(--line);
@@ -145,7 +158,6 @@
     table { width: 100%; border-collapse: collapse; font-size: 14px; }
     th, td { border-bottom: 1px solid var(--line); padding: 10px; text-align: left; vertical-align: top; }
     th { color: var(--brass); font-weight: 600; }
-    .leaflet-popup-content-wrapper { background: #122033; color: #eef3fb; }
     .compare-selects { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 15px 0; }
     @media (max-width: 1180px) {
       .layout { grid-template-columns: 1fr; height: auto; }
@@ -200,7 +212,10 @@
     </aside>
     <div id="map"></div>
     <section class="news">
-      <h2 style="margin:6px 0 12px;font-family:Fraunces,serif;font-size:20px;">Yangiliklar va AI tahlil</h2>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:6px;">
+        <h2 style="margin:6px 0;font-family:Fraunces,serif;font-size:20px;">Yangiliklar va AI tahlil</h2>
+        <button id="refreshNewsBtn" class="ghost" style="white-space:nowrap; border:1px solid var(--line, #444); border-radius:8px; padding:6px 12px; cursor:pointer;">🔄 Yangilash</button>
+      </div>
       <div id="news"></div>
     </section>
   </div>
@@ -212,15 +227,118 @@
     <div class="compare-box" id="compareBox"></div>
   </div>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
   <script>
-    const map = L.map("map", { worldCopyJump: true }).setView([25, 40], 2.4);
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-      maxZoom: 8,
-      attribution: "&copy; OpenStreetMap &copy; CARTO",
-    }).addTo(map);
+    // ---------- Xarita (Mapbox GL JS) ----------
+    // Token backend'dan olinadi (/api/config <- Render Environment: MAPBOX_TOKEN).
+    let map = null;
+    let mapReady = null; // Promise: xarita va "countries" qatlami tayyor bo'lganda resolve
+    let popup = null;
+    const SRC = "countries-src";
+    const emptyFC = { type: "FeatureCollection", features: [] };
 
-    const markers = {};
+    function showMapMessage(html) {
+      document.getElementById("map").innerHTML = `<div class="map-msg"><div>${html}</div></div>`;
+    }
+
+    async function initMap() {
+      let token = "";
+      try {
+        const cfg = await (await fetch("/api/config")).json();
+        token = cfg.mapbox_token || "";
+      } catch { /* quyida xabar ko'rsatiladi */ }
+
+      if (!token) {
+        showMapMessage("Xarita sozlanmagan: serverda <code>MAPBOX_TOKEN</code> muhit o'zgaruvchisi yo'q.");
+        throw new Error("MAPBOX_TOKEN yo'q");
+      }
+      if (!mapboxgl.supported()) {
+        showMapMessage("Brauzeringiz WebGL'ni qo'llab-quvvatlamaydi.");
+        throw new Error("WebGL yo'q");
+      }
+
+      mapboxgl.accessToken = token;
+      map = new mapboxgl.Map({
+        container: "map",
+        style: "mapbox://styles/mapbox/dark-v11",
+        projection: "globe",
+        center: [60, 30],
+        zoom: 1.6,
+        attributionControl: true,
+      });
+      map.addControl(new mapboxgl.NavigationControl({ visualizePitch: false }), "top-right");
+      map.on("style.load", () => map.setFog({
+        color: "rgb(12, 20, 34)", "high-color": "rgb(30, 60, 110)",
+        "horizon-blend": 0.04, "space-color": "rgb(6, 10, 18)", "star-intensity": 0.35,
+      }));
+
+      await new Promise((resolve, reject) => {
+        map.on("load", resolve);
+        map.on("error", (e) => {
+          // Token xatosi (401) — foydalanuvchiga aniq xabar
+          if (e && e.error && e.error.status === 401) {
+            showMapMessage("Mapbox tokeni yaroqsiz yoki URL cheklovi mos emas.");
+            reject(e.error);
+          }
+        });
+      });
+
+      map.addSource(SRC, { type: "geojson", data: emptyFC, promoteId: "cca3" });
+      map.addLayer({
+        id: "countries-glow", type: "circle", source: SRC,
+        paint: { "circle-radius": 11, "circle-color": "#6ea8ff", "circle-opacity": 0.12, "circle-blur": 0.8 },
+      });
+      map.addLayer({
+        id: "countries-dots", type: "circle", source: SRC,
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 1, 3.5, 5, 6, 8, 8],
+          "circle-color": ["case", ["boolean", ["feature-state", "selected"], false], "#d4b483", "#6ea8ff"],
+          "circle-stroke-color": "#d4b483",
+          "circle-stroke-width": 1,
+          "circle-opacity": 0.9,
+        },
+      });
+
+      popup = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: 10 });
+      map.on("mouseenter", "countries-dots", (e) => {
+        map.getCanvas().style.cursor = "pointer";
+        const f = e.features[0];
+        const c = countries.find((x) => x.cca3 === f.properties.cca3);
+        if (c) popup.setLngLat(f.geometry.coordinates).setHTML(popupHtml(c)).addTo(map);
+      });
+      map.on("mouseleave", "countries-dots", () => {
+        map.getCanvas().style.cursor = "";
+        popup.remove();
+      });
+      map.on("click", "countries-dots", (e) => {
+        const f = e.features[0];
+        const c = countries.find((x) => x.cca3 === f.properties.cca3);
+        if (c) openModal(c);
+      });
+    }
+    mapReady = initMap();
+    mapReady.catch((err) => console.error("Xarita:", err));
+
+    function updateMapPoints(items) {
+      if (!map || !map.getSource(SRC)) return;
+      map.getSource(SRC).setData({
+        type: "FeatureCollection",
+        features: items
+          .filter((c) => c.lat != null && c.lng != null)
+          .map((c) => ({
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [c.lng, c.lat] },
+            properties: { cca3: c.cca3 },
+          })),
+      });
+    }
+
+    // XSS'dan himoya: tashqi manbadan (RSS) kelgan matnni HTML'ga qo'yishdan oldin tozalaymiz
+    const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (ch) => (
+      { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]
+    ));
+    const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "#");
+
     let countries = [];
     let selected = new Set();
     let compareCodes = ["UZB", "USA", "CHN", "TUR"];
@@ -232,6 +350,7 @@
     };
     const fmt = (n) => n == null ? "—" : Number(n).toLocaleString("uz-UZ");
     const gdp = (n) => n == null ? "—" : `$${Number(n).toLocaleString("uz-UZ")} mlrd`;
+    const stab = (c) => c.stability_score == null ? "—" : `${c.stability_score} / 10`;
     const money = (n) => n == null ? "—" : `$${Number(n).toLocaleString("uz-UZ")}`;
 
     function filtered() {
@@ -257,15 +376,8 @@
     function renderList() {
       const items = filtered();
       
-      // Xaritadagi belgilarni sinxron yangilash (filtrlanganlarni ko'rsatish)
-      const activeCodes = new Set(items.map(c => c.cca3));
-      Object.keys(markers).forEach(code => {
-        if (activeCodes.has(code)) {
-          markers[code].addTo(map);
-        } else {
-          map.removeLayer(markers[code]);
-        }
-      });
+      // Xaritadagi nuqtalarni filtr bilan sinxronlash
+      updateMapPoints(items);
 
       document.getElementById("list").innerHTML = items.map((c) => `
         <div class="country ${selected.has(c.cca3) ? "active" : ""}" data-cca3="${c.cca3}">
@@ -299,9 +411,8 @@
     }
 
     function openModal(c) {
-      if (c.lat != null && c.lng != null) {
-        map.setView([c.lat, c.lng], 4);
-        markers[c.cca3]?.openPopup();
+      if (map && c.lat != null && c.lng != null) {
+        map.flyTo({ center: [c.lng, c.lat], zoom: 4, essential: true });
       }
       document.getElementById("modal").innerHTML = `
         <div class="modal-head">
@@ -325,7 +436,7 @@
         <div class="grid">
           <div class="stat"><b>Davlat rahbari</b>${c.leader || "—"}</div>
           <div class="stat"><b>Boshqaruv shakli</b>${c.government || "—"}</div>
-          <div class="stat"><b>Barqarorlik</b>${c.stability_score ?? "—"} / 10</div>
+          <div class="stat"><b>Barqarorlik <small style="font-weight:400">(ekspert bahosi)</small></b>${stab(c)}</div>
         </div>
         <div class="card"><b>Siyosiy-iqtisodiy barqarorlik</b><p>${c.stability_note || "—"}</p></div>
         <div class="grid">
@@ -357,7 +468,7 @@
         ["Boshqaruv", (c) => c.government || "—"],
         ["Viza", (c) => c.visa_type || "—"],
         ["Tashkilotlar va Maqom", (c) => c.rel_uz || "—"],
-        ["Barqarorlik", (c) => `${c.stability_score ?? "—"} / 10`],
+        ["Barqarorlik (ekspert bahosi)", (c) => stab(c)],
         ["AQSh aloqasi", (c) => c.rel_us || "—"],
         ["YEI aloqasi", (c) => c.rel_eu || "—"],
       ];
@@ -423,20 +534,9 @@
         const o = document.createElement("option");
         o.value = r; o.textContent = r; sel.appendChild(o);
       });
-      countries.forEach((c) => {
-        if (c.lat == null || c.lng == null) return;
-        const marker = L.circleMarker([c.lat, c.lng], {
-          radius: 5,
-          color: "#d4b483",
-          fillColor: "#6ea8ff",
-          fillOpacity: 0.85,
-          weight: 1,
-        }).addTo(map);
-        marker.bindPopup(popupHtml(c));
-        marker.on("click", () => openModal(c));
-        markers[c.cca3] = marker;
-      });
       renderList();
+      // Xarita tayyor bo'lgach nuqtalarni qo'yamiz (xarita xato bersa ro'yxat baribir ishlaydi)
+      mapReady.then(() => updateMapPoints(filtered())).catch(() => {});
     }
 
     async function loadNews() {
@@ -446,20 +546,20 @@
         const payload = await res.json();
         const items = payload.results || [];
         if (!items.length) {
-          box.innerHTML = "<p>Yangiliklar yo‘q. <code>python app.py</code> ni ishga tushiring.</p>";
+          box.innerHTML = "<p>Yangiliklar hozircha yo‘q. «🔄 Yangilash» tugmasini bosing.</p>";
           return;
         }
         box.innerHTML = items.map((n) => {
           const a = n.analysis || {};
           return `
             <article class="card">
-              ${n.image ? `<img src="${n.image}" alt="">` : ""}
-              <h3 style="margin:0 0 6px;font-size:16px;">${n.title}</h3>
-              <small>${n.published || payload.generated_at || ""} · ta’sir: ${a.impact || "—"}</small>
-              <div class="tags">${(a.tags || []).map((t) => `<span class="tag">${t}</span>`).join("")}</div>
-              <p style="color:var(--brass);margin:6px 0 8px;"><b>AI tahlil:</b> ${a.tone || ""}</p>
-              <p>${a.summary || (n.text || "").slice(0, 280)}</p>
-              <a href="${n.link}" target="_blank" rel="noopener">To‘liq o‘qish</a>
+              ${n.image ? `<img src="${esc(safeUrl(n.image))}" alt="">` : ""}
+              <h3 style="margin:0 0 6px;font-size:16px;">${esc(n.title)}</h3>
+              <small>${esc(n.published || payload.generated_at || "")} · ta’sir: ${esc(a.impact || "—")}</small>
+              <div class="tags">${(a.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</div>
+              <p style="color:var(--brass);margin:6px 0 8px;"><b>AI tahlil:</b> ${esc(a.tone || "")}</p>
+              <p>${esc(a.summary || (n.text || "").slice(0, 280))}</p>
+              <a href="${esc(safeUrl(n.link))}" target="_blank" rel="noopener">To‘liq o‘qish</a>
             </article>`;
         }).join("");
       } catch {
@@ -478,6 +578,31 @@
     document.getElementById("compareOverlay").addEventListener("click", (e) => {
       if (e.target.id === "compareOverlay") e.currentTarget.classList.remove("show");
     });
+
+    async function refreshNews() {
+      const btn = document.getElementById("refreshNewsBtn");
+      const box = document.getElementById("news");
+      const originalLabel = btn.textContent;
+
+      btn.disabled = true;
+      btn.textContent = "⏳ Yangilanmoqda...";
+      box.innerHTML = "<p>Kun.uz'dan eng so'nggi yangiliklar yuklanmoqda, bir necha soniya kuting...</p>";
+
+      try {
+        const res = await fetch("/api/news/refresh", { method: "POST" });
+        if (!res.ok) {
+          const errPayload = await res.json().catch(() => ({}));
+          throw new Error(errPayload.detail || `Server xatosi (${res.status})`);
+        }
+        await loadNews();
+      } catch (err) {
+        box.innerHTML = `<p>Yangilashda xatolik yuz berdi: ${err.message}</p>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = originalLabel;
+      }
+    }
+    document.getElementById("refreshNewsBtn").addEventListener("click", refreshNews);
 
     loadCountries().catch((err) => {
       document.getElementById("status").textContent = "API xatosi: " + err;

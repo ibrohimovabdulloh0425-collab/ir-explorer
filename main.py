@@ -1,16 +1,33 @@
 import json
+import logging
+import os
 import re
 import sqlite3
+import threading
+import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
+from news_fetcher import fetch_and_save_news
+
+log = logging.getLogger("ir_explorer")
+
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = BASE_DIR / "countries.db"
 INDEX_PATH = BASE_DIR / "index.html"
 NEWS_PATH = BASE_DIR / "news_analysis.json"
+
+# Yangiliklar shundan eski bo'lsa, GET /api/news avtomatik yangilaydi.
+NEWS_MAX_AGE = timedelta(minutes=int(os.getenv("NEWS_MAX_AGE_MINUTES", "30")))
+# Kun.uz ishlamasa, har so'rovda qayta urinmaslik uchun pauza (soniya).
+NEWS_RETRY_AFTER = 300
+
+_news_lock = threading.Lock()
+_last_refresh_failure: float | None = None  # time.monotonic()
 
 COUNTRY_COLS = """
     id, name, cca2, cca3, capital, region, subregion,
@@ -149,16 +166,115 @@ def get_country(cca3: str):
     return {"status": "success", "data": dict(row)}
 
 
-@app.get("/api/news")
-def get_news():
+def _read_news_file() -> dict | None:
     if not NEWS_PATH.exists():
-        return {"generated_at": None, "results": []}
-    payload = json.loads(NEWS_PATH.read_text(encoding="utf-8"))
+        return None
+    try:
+        return json.loads(NEWS_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _is_stale(payload: dict | None) -> bool:
+    """Fayl yo'q / o'qib bo'lmaydi / vaqti noma'lum / kelajakda / 30 daqiqadan eski."""
+    if not payload:
+        return True
+    raw = payload.get("generated_at")
+    if not raw:
+        return True
+    try:
+        ts = datetime.fromisoformat(str(raw))
+    except ValueError:
+        return True
+    if ts.tzinfo is None:  # eski format (vaqt zonasiz) — UTC deb olamiz
+        ts = ts.replace(tzinfo=timezone.utc)
+    age = datetime.now(timezone.utc) - ts
+    return age < timedelta(minutes=-5) or age > NEWS_MAX_AGE
+
+
+def load_news_payload(force: bool = False) -> dict:
+    """
+    Yangiliklarni qaytaradi; eskirgan bo'lsa Kun.uz'dan yangilaydi.
+    - bir vaqtda faqat bitta yangilash ishlaydi (lock);
+    - yangilash xato bersa, eski keshdan foydalaniladi (sayt yiqilmaydi);
+    - force=True (qo'lda "Yangilash") xatoni chaqiruvchiga ko'taradi.
+    """
+    global _last_refresh_failure
+    empty = {"generated_at": None, "results": []}
+    payload = _read_news_file()
+
+    if not force:
+        if payload and not _is_stale(payload):
+            return payload
+        if (
+            payload
+            and _last_refresh_failure is not None
+            and time.monotonic() - _last_refresh_failure < NEWS_RETRY_AFTER
+        ):
+            return payload
+
+    if not _news_lock.acquire(blocking=False):
+        # Boshqa so'rov hozir yangilayapti.
+        if payload and not force:
+            return payload
+        with _news_lock:  # tugashini kutamiz
+            pass
+        return _read_news_file() or empty
+
+    try:
+        if not force:
+            latest = _read_news_file()  # lock kutganda kimdir yangilab bo'lgan bo'lishi mumkin
+            if latest and not _is_stale(latest):
+                return latest
+        try:
+            fresh = fetch_and_save_news(save_path=NEWS_PATH)
+            _last_refresh_failure = None
+            return fresh
+        except Exception as exc:  # noqa: BLE001
+            _last_refresh_failure = time.monotonic()
+            log.warning("Yangiliklarni yangilab bo'lmadi: %s", exc)
+            if force:
+                raise
+            return payload or empty
+    finally:
+        _news_lock.release()
+
+
+def _build_news_response(payload: dict) -> dict:
     results = []
     for item in payload.get("results") or []:
         analysis = analyze_article(item.get("title") or "", item.get("text") or "")
         results.append({**item, "analysis": analysis})
     return {"generated_at": payload.get("generated_at"), "results": results}
+
+
+@app.get("/api/news")
+def get_news():
+    # `def` (async emas) — FastAPI buni threadpool'da ishlatadi, shuning uchun
+    # Kun.uz'ni kutish boshqa so'rovlarni bloklamaydi.
+    return _build_news_response(load_news_payload())
+
+
+@app.post("/api/news/refresh")
+def refresh_news():
+    """Frontend'dagi "🔄 Yangilash" tugmasi: keshni e'tiborsiz qoldirib majburan yangilaydi."""
+    try:
+        payload = load_news_payload(force=True)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Kun.uz'dan yangiliklarni olishda xatolik: {exc}",
+        ) from exc
+    return _build_news_response(payload)
+
+
+@app.get("/api/config")
+def get_public_config():
+    """
+    Frontend uchun ochiq sozlamalar. Mapbox 'public' (pk.*) tokeni brauzerda
+    ko'rinishi normal, lekin uni git'ga yozmaslik uchun Render Environment'dan olamiz.
+    """
+    return {"mapbox_token": os.getenv("MAPBOX_TOKEN", "")}
 
 
 @app.get("/")
